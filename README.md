@@ -59,4 +59,4 @@ AI-бот для VK, предназначенный для отслеживан�
 ---
 
 
-
+<img width="807" height="861" alt="Image" src="https://github.com/user-attachments/assets/5d674a8e-2068-4ab0-869e-8f4472014d74" />
