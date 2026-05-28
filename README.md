@@ -1,3 +1,4 @@
+[![golangci-lint](https://github.com/ibir-bit/T-invest-VKbot/actions/workflows/lint.yml/badge.svg)](https://github.com/ibir-bit/T-invest-VKbot/actions/workflows/lint.yml)
 📈 VK T-Investment Assistant Bot
 
 AI-бот для VK, предназначенный для отслеживания состояния брокерского счёта, анализа портфеля и получения аналитики по активам с использованием искусственного интеллекта.

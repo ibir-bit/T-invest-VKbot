@@ -71,12 +71,12 @@ func StartVKBot(db *gorm.DB) {
 		case "О Боте":
 			user.State = "about"
 			db.Save(&user)
-			sendMessage(vk, obj.Message.PeerID, "Данный бот создан для удобства...", buildMainMenu())
+			sendMessage(vk, obj.Message.PeerID, "Данный бот создан для удобства отслеживания состояния вашего брокерского счёта в VK.\nСервис предоставляется «как есть» (AS IS). Информация и аналитика формируются автоматически с использованием искусственного интеллекта и могут содержать ошибки, неточности или устаревшие данные.\nПредоставленная информация не является индивидуальной инвестиционной рекомендацией (ИИР), инвестиционным консультированием или призывом к совершению сделок с финансовыми инструментами.\nПользователь самостоятельно принимает все инвестиционные решения и несёт полную ответственность за возможные финансовые результаты.", buildMainMenu())
 
 		case "Токен Тинькофф Инвестиции":
 			user.State = "token"
 			db.Save(&user)
-			sendMessage(vk, obj.Message.PeerID, "🔑 Токен — это ключ...", nil)
+			sendMessage(vk, obj.Message.PeerID, "🔑 Токен — это ключ к портфелю. Получить можно в приложении Т-Инвестиции.\nТебе нужен раздел \"Токены T‑Bank Invest API\" → \"Создать токен\".\nВыбираешь один конкретный счёт и оставляешь пункт \"Только просмотр\".\nДалее просто отправь его мне в чат!", nil)
 
 		case "Мой портфель":
 			if decryptedToken == "" {
@@ -104,7 +104,12 @@ func StartVKBot(db *gorm.DB) {
 				sendMessage(vk, obj.Message.PeerID, "❌ Ошибка авторизации в Т-Банке.", buildMainMenu())
 				return
 			}
-			defer investClient.Stop()
+			defer func() {
+				// Переименовали err в stopErr, чтобы не злить линтер
+				if stopErr := investClient.Stop(); stopErr != nil {
+					log.Printf("ошибка при остановке инвестиционного клиента: %v", stopErr)
+				}
+			}()
 
 			// Настраиваем обход Минцифры сертификатов для GigaChat
 			tr := &http.Transport{
@@ -136,7 +141,11 @@ func StartVKBot(db *gorm.DB) {
 					sendMessage(vk, obj.Message.PeerID, "❌ Неверный токен.", buildMainMenu())
 					return
 				}
-				defer client.Stop()
+				defer func() {
+					if err = client.Stop(); err != nil {
+						log.Printf("ошибка при остановке клиента: %v", err)
+					}
+				}()
 
 				status := investapi.AccountStatus_ACCOUNT_STATUS_OPEN
 				acc, err := client.NewUsersServiceClient().GetAccounts(&status)
@@ -157,8 +166,9 @@ func StartVKBot(db *gorm.DB) {
 		}
 	})
 
-	log.Println("🚀 Бот запущен!")
-	lp.Run()
+	if err := lp.Run(); err != nil {
+		log.Fatalf("критическая ошибка LongPoll (VK bot остановлен): %v", err)
+	}
 }
 
 func sendMessage(vk *api.VK, peerID int, text string, kb *object.MessagesKeyboard) {
@@ -166,7 +176,11 @@ func sendMessage(vk *api.VK, peerID int, text string, kb *object.MessagesKeyboar
 	if kb != nil {
 		params["keyboard"] = kb.ToJSON()
 	}
-	vk.MessagesSend(params)
+
+	// Оставили только один вызов с правильной проверкой ошибки
+	if _, err := vk.MessagesSend(params); err != nil {
+		log.Printf("ошибка отправки сообщения в ВК: %v", err)
+	}
 }
 
 func sendLongMessage(vk *api.VK, peerID int, text string, kb *object.MessagesKeyboard) {

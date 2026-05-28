@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"strings"
@@ -73,7 +74,7 @@ type AIRecommendation struct {
 	Arguments []string `json:"arguments"`
 }
 
-func (s *AnalysisService) GetPortfolioAIAnalysis(AccountId string, tm *TokenManager) (string, error) {
+func (s *AnalysisService) GetPortfolioAIAnalysis(accountId string, tm *TokenManager) (string, error) {
 	var buffer string
 	ctx := context.Background()
 
@@ -82,7 +83,7 @@ func (s *AnalysisService) GetPortfolioAIAnalysis(AccountId string, tm *TokenMana
 		return "", err
 	}
 
-	portfolio, err := s.OperationsService.GetPortfolio(AccountId, pb.PortfolioRequest_RUB)
+	portfolio, err := s.OperationsService.GetPortfolio(accountId, pb.PortfolioRequest_RUB)
 	if err != nil {
 		return "", err
 	}
@@ -98,7 +99,7 @@ func (s *AnalysisService) GetPortfolioAIAnalysis(AccountId string, tm *TokenMana
 			name = resp.GetInstrument().GetName()
 		}
 
-		cacheKey := fmt.Sprintf("ai_cache:%s:%s", AccountId, figi)
+		cacheKey := fmt.Sprintf("ai_cache:%s:%s", accountId, figi)
 
 		cachedVal, err := s.Cache.Get(ctx, cacheKey)
 		if err == nil {
@@ -170,14 +171,16 @@ func (s *AnalysisService) GetPortfolioAIAnalysis(AccountId string, tm *TokenMana
 		}
 
 		responseBody, err := io.ReadAll(gigaResp.Body)
-		gigaResp.Body.Close()
+		_ = gigaResp.Body.Close()
 
 		if err != nil {
 			return "", err
 		}
 
 		var res ChatResponse
-		json.Unmarshal(responseBody, &res)
+		if err := json.Unmarshal(responseBody, &res); err != nil {
+			return "", fmt.Errorf("не удалось распарсить JSON ответа GigaChat: %w", err)
+		}
 
 		if len(res.Choices) > 0 {
 			var rec AIRecommendation
@@ -215,7 +218,9 @@ func (s *AnalysisService) GetPortfolioAIAnalysis(AccountId string, tm *TokenMana
 			}
 
 			buffer += stockText
-			s.Cache.Set(ctx, cacheKey, stockText, 24*time.Hour)
+			if err := s.Cache.Set(ctx, cacheKey, stockText, 24*time.Hour); err != nil {
+				log.Printf("предупреждение: не удалось сохранить аналитику в кэш: %v", err)
+			}
 		}
 	}
 	return buffer, nil
@@ -243,10 +248,17 @@ func (tm *TokenManager) GetToken(client *http.Client) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
-	body, _ := io.ReadAll(resp.Body)
-	json.Unmarshal(body, &tm)
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("не удалось прочитать ответ OAuth: %w", err)
+	}
+
+	if err := json.Unmarshal(body, &tm); err != nil {
+		return "", fmt.Errorf("не удалось распарсить токен GigaChat: %w", err)
+	}
+
 	tm.ExpiresAt = time.Now().Add(29 * time.Minute)
 	return tm.Token, nil
 }

@@ -3,6 +3,7 @@ package routes
 import (
 	"bot/internal/service"
 	"fmt"
+	"log"
 	"strings"
 
 	pb "opensource.tbank.ru/invest/invest-go/proto"
@@ -13,7 +14,12 @@ func GetPortfolio(token, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer client.Stop()
+	defer func() {
+		// Используем уникальное имя переменной, чтобы избежать shadowing
+		if stopErr := client.Stop(); stopErr != nil {
+			log.Printf("ошибка при остановке клиента в роутах портфеля: %v", stopErr)
+		}
+	}()
 
 	newservice := client.NewOperationsServiceClient()
 	newinstr := client.NewInstrumentsServiceClient()

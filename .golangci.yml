@@ -1,0 +1,37 @@
+run:
+  timeout: 5m
+  modules-download-mode: readonly
+
+linters-settings:
+  govet:
+    enable-all: true
+    disable:
+      - fieldalignment # Отключаем ругань на неоптимальный порядок полей в структурах
+  gocritic:
+    enabled-tags:
+      - diagnostic
+      - style
+      - performance
+  revive:
+    rules:
+      - name: exported
+        disabled: true # Отключаем обязательные комментарии к экспортируемым методам
+
+linters:
+  disable-all: true
+  enable:
+    - govet        # Официальные статические проверки Go
+    - errcheck     # Проверка непроверенных ошибок (очень важно для стабильности)
+    - staticcheck  # Огромный набор проверок на баги и производительность
+    - gosimple     # Предлагает упрощения кода
+    - ineffassign  # Ищет бесполезные присваивания переменных
+    - typecheck    # Стандартный парсер типов Go
+    - unused       # Ищет неиспользуемый код (функции, структуры, переменные)
+    - gocritic     # Проверки на микро-оптимизации и баги
+    - revive       # Современная замена устаревшего golint (стиль кода)
+    - bodyclose    # СТРОГО проверяет, что res.Body.Close() был вызван (актуально для твоего бота!)
+
+issues:
+  exclude-use-default: false
+  max-issues-per-linter: 0
+  max-same-issues: 0
