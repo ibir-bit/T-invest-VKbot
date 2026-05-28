@@ -6,7 +6,9 @@ import (
 	"bot/internal/security"
 	"bot/internal/service"
 	"context"
+	"crypto/tls"
 	"log"
+	"net/http"
 	"os"
 	"time"
 
@@ -69,12 +71,12 @@ func StartVKBot(db *gorm.DB) {
 		case "О Боте":
 			user.State = "about"
 			db.Save(&user)
-			sendMessage(vk, obj.Message.PeerID, "Данный бот создан для удобства отслеживания состояния вашего брокерского счёта в VK.\nСервис предоставляется «как есть» (AS IS). Информация и аналитика формируются автоматически с использованием искусственного интеллекта и могут содержать ошибки, неточности или устаревшие данные.\nПредоставленная информация не является индивидуальной инвестиционной рекомендацией (ИИР), инвестиционным консультированием или призывом к совершению сделок с финансовыми инструментами.\nПользователь самостоятельно принимает все инвестиционные решения и несёт полную ответственность за возможные финансовые результаты.", buildMainMenu())
+			sendMessage(vk, obj.Message.PeerID, "Данный бот создан для удобства...", buildMainMenu())
 
 		case "Токен Тинькофф Инвестиции":
 			user.State = "token"
 			db.Save(&user)
-			sendMessage(vk, obj.Message.PeerID, "🔑 Токен — это ключ к портфелю. Получить можно в приложении Т-Инвестиции.\nТебе нужен раздел \"Токены T‑Bank Invest API\" → \"Создать токен\". Выбираешь один конкретный счёт и оставляешь пункт \"Только просмотр\".\n Далее просто отправь его мне в чат!", nil)
+			sendMessage(vk, obj.Message.PeerID, "🔑 Токен — это ключ...", nil)
 
 		case "Мой портфель":
 			if decryptedToken == "" {
@@ -88,13 +90,39 @@ func StartVKBot(db *gorm.DB) {
 				sendLongMessage(vk, obj.Message.PeerID, data, buildMainMenu())
 			}
 
+		// ИЗМЕНЕННЫЙ БЛОК AI АНАЛИТИКИ
 		case "AI Аналитика":
 			if decryptedToken == "" {
 				sendMessage(vk, obj.Message.PeerID, "❌ Сначала установите токен.", buildMainMenu())
 				return
 			}
 			sendMessage(vk, obj.Message.PeerID, "⏳ Анализирую... Это может занять пару секунд. Данные обновляется ежедневно.", nil)
-			inv, err := routes.GetPortfolioAIAnalysis(decryptedToken, user.AccountID, gigaTokenManager, rdb)
+
+			// Создаем gRPC клиент под конкретного юзера
+			investClient, err := service.CreateInvestClient(decryptedToken)
+			if err != nil {
+				sendMessage(vk, obj.Message.PeerID, "❌ Ошибка авторизации в Т-Банке.", buildMainMenu())
+				return
+			}
+			defer investClient.Stop()
+
+			// Настраиваем обход Минцифры сертификатов для GigaChat
+			tr := &http.Transport{
+				TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+			}
+			httpClient := &http.Client{Timeout: 20 * time.Second, Transport: tr}
+
+			// Инициализируем наш сервис аналитики
+			analyzer := &routes.AnalysisService{
+				GigaChatBaseURL:    "https://gigachat.devices.sberbank.ru",
+				HTTPClient:         httpClient,
+				Cache:              &routes.RedisAdapter{Client: rdb}, // Подставляем наш адаптер
+				OperationsService:  investClient.NewOperationsServiceClient(),
+				InstrumentsService: investClient.NewInstrumentsServiceClient(),
+				MarketDataService:  investClient.NewMarketDataServiceClient(),
+			}
+
+			inv, err := analyzer.GetPortfolioAIAnalysis(user.AccountID, gigaTokenManager)
 			if err != nil {
 				sendMessage(vk, obj.Message.PeerID, "❌ Ошибка ИИ.", buildMainMenu())
 			} else {
